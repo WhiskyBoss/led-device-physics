@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LED 元件物理 LED Device Physics</title>
+<style>
+:root{--bg:#0a0f1e;--card:#131a30;--card2:#182240;--ink:#eef2ff;--mut:#9fb0d8;--acc:#60a5fa;--acc2:#f472b6;--good:#34d399;--line:#2a3760}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(900px 500px at 15% -10%,#12295e,transparent),var(--bg);color:var(--ink)}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:clamp(22px,5vw,34px);margin:6px 0 4px}.sub{color:var(--mut);margin:0 0 14px;line-height:1.6}
+.badge{display:inline-block;background:#12295e;color:var(--acc);border:1px solid #2b4a8f;border-radius:999px;padding:2px 10px;font-size:12px;margin-right:6px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:880px){.grid{grid-template-columns:360px 1fr}}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:16px;margin:0 0 12px;color:var(--acc)}
+.ctl{margin:12px 0}.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-bottom:4px}
+.ctl output{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+button{background:#0e1530;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 13px;cursor:pointer;font-size:13px}
+button.on{background:var(--acc);color:#06122e;border-color:var(--acc);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:620px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:#0e1530;border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut);font-weight:400}
+.swatch{height:14px;border-radius:7px;border:1px solid var(--line);margin-top:8px}
+canvas{width:100%;height:250px;display:block;background:#0a0f22;border:1px solid var(--line);border-radius:12px}
+.note{font-size:13px;color:var(--mut);line-height:1.7}.note b{color:var(--ink)}
+footer{color:var(--mut);font-size:12px;line-height:1.7;margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.legend{font-size:12px;color:var(--mut);margin:6px 0 0}.sw{display:inline-block;width:14px;height:3px;vertical-align:middle;margin:0 4px 2px 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<span class="badge">教育模型 educational</span><span class="badge">ABC 複合模型</span>
+<h1>💡 LED 元件物理</h1>
+<p class="sub">LED Device Physics — 以 ABC 複合模型（SRH A、輻射 B、Auger C）解釋效率 droop（高電流下效率下降），並以量子井限制能 + InGaN 能隙彎曲估算發光光譜。係數為文獻量級之教學值，非特定元件量測。</p>
+<div class="grid">
+<section class="card">
+<h2>元件參數</h2>
+<div class="presets" id="presets"></div>
+<div id="controls"></div>
+<div class="swatch" id="swatch" title="發光顏色示意"></div>
+<p class="note" id="colorNote"></p>
+</section>
+<section>
+<div class="stats" id="stats"></div>
+<div class="card" style="margin-top:14px"><h2>效率 vs 電流密度（droop）</h2>
+<canvas id="cvEff" width="640" height="250"></canvas>
+<p class="legend"><span class="sw" style="background:#60a5fa"></span>IQE<span class="sw" style="background:#34d399"></span>EQE<span class="sw" style="background:#f472b6"></span>目前工作點</p></div>
+<div class="card" style="margin-top:14px"><h2>複合通道占比 vs 電流密度</h2>
+<canvas id="cvABC" width="640" height="250"></canvas>
+<p class="legend"><span class="sw" style="background:#fbbf24"></span>SRH（A·n）<span class="sw" style="background:#60a5fa"></span>輻射（B·n²）<span class="sw" style="background:#f472b6"></span>Auger（C·n³）</p></div>
+<div class="card" style="margin-top:14px"><h2>量子井發光光譜（示意線形）</h2>
+<canvas id="cvSpec" width="640" height="250"></canvas>
+<p class="note" id="specNote"></p></div>
+<div class="card" style="margin-top:14px"><h2>模型說明</h2>
+<p class="note">總複合率 R = A·n + B·n² + C·n³，<b>IQE = B·n²/R</b>。低電流時 SRH 缺陷複合（A）主導、高電流時 Auger（C）主導，中間出現峰值——峰值載子密度 n* = √(A/C)，峰值 IQE = B/(B+2√(AC))。電流密度 J = q·d·R（d = 主動層總厚度），由 J 反解三次方程得 n。EQE = η<sub>inj</sub>·IQE·η<sub>extract</sub>；牆插效率 WPE = EQE·E<sub>photon</sub>/(qV)，V 以能隙電壓加串聯壓降近似。光譜：E<sub>0</sub> = E<sub>g</sub>(x) + 量子限制能（無限深井電子+電洞 × 0.7 有限井修正）− QCSE 紅移（0.5x eV 示意，極化場隨 In 組成增加），線形為階梯態密度 × 波茲曼尾巴再經高斯展寬（Urbach/合金無序示意）。</p></div>
+</section>
+</div>
+<footer>免責聲明：本頁為非營利教育用途之教學模型（educational model），ABC 係數、注入/萃取效率與光譜線形皆為簡化近似，不代表任何實際 LED 之量測規格。</footer>
+</div>
+<script>
+"use strict";
+var Q=1.602176634e-19,H=6.62607015e-34,C=299792458,KB=1.380649e-23,M0=9.1093837e-31;
+var PRESETS={
+ blue:{name:"InGaN 藍光",x:0.18,logA:7.0,logB:-11.0,logC:-30.0,inj:0.95,lee:0.80},
+ green:{name:"InGaN 綠光",x:0.30,logA:7.3,logB:-11.3,logC:-29.7,inj:0.92,lee:0.75},
+ red:{name:"AlGaInP 紅光（示意）",x:0.62,logA:6.5,logB:-10.5,logC:-29.0,inj:0.95,lee:0.70},
+ uv:{name:"InGaN 近紫外",x:0.05,logA:7.0,logB:-11.0,logC:-30.3,inj:0.90,lee:0.60}
+};
+var state={mat:"blue",x:0.18,logA:7.0,logB:-11.0,logC:-30.0,logJ:1.3,inj:0.95,lee:0.80,
+  well:3.0,wells:5,temp:300,rs:0.02};
+function coeffs(s){return {A:Math.pow(10,s.logA),B:Math.pow(10,s.logB),C:Math.pow(10,s.logC)};}
+function egInGaN(x){ return x*0.70+(1-x)*3.42-1.4*x*(1-x); } // eV, bowing 1.4
+function confinement(Lnm){ // eV, infinite well e (0.20 m0) + hh (0.80 m0), x0.7 finite-well correction
+  var L=Lnm*1e-9, e=H*H/(8*L*L)*(1/(0.20*M0)+1/(0.80*M0)); return 0.7*e/Q; }
+function qcseShift(x){ return 0.5*x; } // eV red-shift approx (polarization field, schematic)
+function peakEnergy(s){ return egInGaN(s.x)+confinement(s.well)-qcseShift(s.x); }
+function iqeOfN(n,s){ var c=coeffs(s); if(n<=0)return 0;
+  return c.B*n*n/(c.A*n+c.B*n*n+c.C*n*n*n); }
+function peakIQE(s){ var c=coeffs(s);
+  return {nStar:Math.sqrt(c.A/c.C), iqeMax:c.B/(c.B+2*Math.sqrt(c.A*c.C))}; }
+function activeThicknessCm(s){ return s.well*s.wells*1e-7; } // nm -> cm
+function jOfN(n,s){ var c=coeffs(s);
+  return Q*activeThicknessCm(s)*(c.A*n+c.B*n*n+c.C*n*n*n); } // A/cm^2
+function nOfJ(J,s){ // bisection, J A/cm^2
+  var lo=1e10,hi=1e21,i; if(J<=0)return 0;
+  for(i=0;i<200;i++){var mid=Math.sqrt(lo*hi);
+    if(jOfN(mid,s)<J)lo=mid; else hi=mid;}
+  return Math.sqrt(lo*hi);
+}
+function fractions(n,s){ var c=coeffs(s),a=c.A*n,b=c.B*n*n,cc=c.C*n*n*n,t=a+b+cc;
+  return {srh:a/t,rad:b/t,auger:cc/t}; }
+function spectrum(s){ // returns {E:[],I:[] normalized, peakE, peakNm, fwhmNm}
+  var E0=peakEnergy(s),kT=KB*s.temp/Q,sigma=0.035+0.05*s.x; // broadening eV (alloy disorder)
+  var Es=[],raw=[],E,i,j;
+  for(E=E0-0.6;E<=E0+0.6;E+=0.004){Es.push(E);
+    var step=1/(1+Math.exp(-(E-E0)/0.012));
+    var tail=Math.exp(-Math.max(0,E-E0)/(kT*1.6));
+    raw.push(step*tail);}
+  var I=Es.map(function(e,i2){var sum=0,norm=0;
+    for(j=0;j<Es.length;j++){var d=(Es[j]-e)/sigma; if(Math.abs(d)>3)continue;
+      var w=Math.exp(-d*d/2); sum+=w*raw[j]; norm+=w;}
+    return sum/norm;});
+  var mx=Math.max.apply(null,I),pi=I.indexOf(mx);
+  I=I.map(function(v){return v/mx;});
+  var half=0.5,left=Es[0],right=Es[Es.length-1];
+  for(i=pi;i>0;i--)if(I[i]<half){left=Es[i];break;}
+  for(i=pi;i<I.length-1;i++)if(I[i]<half){right=Es[i];break;}
+  var nm=function(e){return 1239.84198/e;};
+  return {E:Es,I:I,peakE:Es[pi],peakNm:nm(Es[pi]),fwhmNm:Math.abs(nm(left)-nm(right)),E0:E0};
+}
+function compute(s){
+  var J=Math.pow(10,s.logJ), n=nOfJ(J,s), iqe=iqeOfN(n,s);
+  var eqe=s.inj*iqe*s.lee, Eph=peakEnergy(s);
+  var V=Eph+0.15+J*s.rs; // V approx: gap voltage + turn-on + series
+  var wpe=eqe*Eph/V;
+  var pout=eqe*J*Eph; // W/cm^2 optical (J A/cm2 * eV = W/cm2 per photon energy in V)
+  var pk=peakIQE(s), Jpeak=jOfN(pk.nStar,s);
+  return {J:J,n:n,iqe:iqe,eqe:eqe,wpe:wpe,V:V,pout:pout,Eph:Eph,
+    lambda:1239.84198/Eph,frac:fractions(n,s),
+    iqeMax:pk.iqeMax,nStar:pk.nStar,Jpeak:Jpeak,droop:pk.iqeMax>0?1-iqe/pk.iqeMax:0};
+}
+function wavelengthColor(nm){ // rough visible approximation for swatch
+  if(nm<380)return "#7c3aed"; if(nm<450)return "#4f46e5"; if(nm<495)return "#2563eb";
+  if(nm<570)return "#16a34a"; if(nm<590)return "#eab308"; if(nm<620)return "#f97316";
+  if(nm<=750)return "#dc2626"; return "#7f1d1d";
+}
+/* ---------- UI ---------- */
+var CTLS=[
+ ["logJ","電流密度 log₁₀ J (A/cm²)",-1,3,0.05,function(v){return Math.pow(10,v).toFixed(v<0?2:0)+" A/cm²";}],
+ ["x","In 組成 x（InₓGa₁₋ₓN）",0,0.7,0.01,function(v){return v.toFixed(2);}],
+ ["well","量子井寬度 (nm)",1.5,6,0.1,function(v){return v.toFixed(1)+" nm";}],
+ ["wells","量子井數目",1,12,1,function(v){return v.toFixed(0);}],
+ ["logA","log₁₀ A（SRH, 1/s）",5,8.5,0.05,function(v){return "10^"+v.toFixed(2);}],
+ ["logB","log₁₀ B（輻射, cm³/s）",-12,-9.5,0.05,function(v){return "10^"+v.toFixed(2);}],
+ ["logC","log₁₀ C（Auger, cm⁶/s）",-32,-28,0.05,function(v){return "10^"+v.toFixed(2);}],
+ ["inj","注入效率 η_inj",0.5,1,0.01,function(v){return (v*100).toFixed(0)+"%";}],
+ ["lee","光萃取效率 η_extract",0.1,1,0.01,function(v){return (v*100).toFixed(0)+"%";}],
+ ["temp","溫度 (K)",250,400,1,function(v){return v.toFixed(0)+" K";}],
+ ["rs","串聯電阻 (Ω·cm²)",0,0.2,0.005,function(v){return v.toFixed(3);}]
+];
+var ctlEls={};
+function buildUI(){
+  var pr=document.getElementById("presets");
+  Object.keys(PRESETS).forEach(function(k){var b=document.createElement("button");
+    b.textContent=PRESETS[k].name;b.dataset.mat=k;b.id="preset-"+k;
+    b.addEventListener("click",function(){applyPreset(k);});pr.appendChild(b);});
+  var box=document.getElementById("controls");
+  CTLS.forEach(function(c){var d=document.createElement("div");d.className="ctl";
+    d.innerHTML='<label><span>'+c[1]+'</span><output id="out-'+c[0]+'"></output></label>'+
+      '<input type="range" id="in-'+c[0]+'" min="'+c[2]+'" max="'+c[3]+'" step="'+c[4]+'">';
+    box.appendChild(d);ctlEls[c[0]]={input:d.querySelector("input"),out:d.querySelector("output"),fmt:c[5]};
+    ctlEls[c[0]].input.addEventListener("input",function(){state[c[0]]=parseFloat(this.value);render();});});
+}
+function syncPresets(){var bs=document.querySelectorAll("#presets button");
+  for(var i=0;i<bs.length;i++)bs[i].className=(bs[i].dataset.mat===state.mat)?"on":"";}
+function applyPreset(k){var p=PRESETS[k];state.mat=k;
+  ["x","logA","logB","logC","inj","lee"].forEach(function(f){state[f]=p[f];});
+  syncPresets();render();}
+function syncControls(){CTLS.forEach(function(c){var e=ctlEls[c[0]];
+  e.input.value=state[c[0]];e.out.textContent=c[5](state[c[0]]);});}
+function ctxOf(id){try{var cv=document.getElementById(id);if(!cv)return null;
+  var dpr=window.devicePixelRatio||1,w=cv.clientWidth||640,h=250;
+  if(cv.width!==Math.round(w*dpr)){cv.width=w*dpr;cv.height=h*dpr;}
+  var x=cv.getContext("2d");if(!x)return null;x.setTransform(dpr,0,0,dpr,0,0);
+  return {x:x,w:w,h:h};}catch(e){return null;}}
+function axes(g,x0,x1,y0,y1,xl,yl){var x=g.x,L=46,R=12,T=12,B=32,W=g.w-L-R,H=g.h-T-B;
+  x.strokeStyle="#2a3760";x.fillStyle="#9fb0d8";x.font="11px system-ui";x.lineWidth=1;
+  x.strokeRect(L,T,W,H);
+  for(var i=0;i<=4;i++){var xv=x0+(x1-x0)*i/4,yv=y0+(y1-y0)*i/4;
+    x.fillText(xv.toFixed(Math.abs(x1-x0)<3?2:0),L+W*i/4-10,g.h-18);
+    x.fillText(yv.toFixed(y1-y0<=1.1?2:0),6,T+H-H*i/4+4);}
+  x.fillText(xl,L+W/2-30,g.h-4);x.save();x.translate(12,T+H/2);x.rotate(-Math.PI/2);
+  x.fillText(yl,-24,0);x.restore();
+  return {px:function(v){return L+W*(v-x0)/(x1-x0);},py:function(v){return T+H*(1-(v-y0)/(y1-y0));}};}
+function line(g,pts,color){var x=g.x;x.strokeStyle=color;x.lineWidth=2;x.beginPath();
+  pts.forEach(function(p,i){i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]);});x.stroke();}
+var last=null,lastSpec=null;
+function render(){
+  syncControls();
+  var r=compute(state);last=r;
+  var sp=spectrum(state);lastSpec=sp;
+  var stats=[["IQE",(r.iqe*100).toFixed(1),"%"],["EQE",(r.eqe*100).toFixed(1),"%"],
+    ["牆插效率 WPE",(r.wpe*100).toFixed(1),"%"],["峰值波長 λ",sp.peakNm.toFixed(0),"nm"],
+    ["工作電壓 V",r.V.toFixed(2),"V"],["光輸出功率密度",r.pout.toFixed(2),"W/cm²"],
+    ["IQE 峰值",(r.iqeMax*100).toFixed(1),"% @ "+r.Jpeak.toFixed(1)+" A/cm²"],
+    ["Droop（相對峰值）",(r.droop*100).toFixed(1),"%"]];
+  document.getElementById("stats").innerHTML=stats.map(function(s){
+    return '<div class="stat"><div class="k">'+s[0]+'</div><div class="v">'+s[1]+
+      ' <span class="u">'+s[2]+'</span></div></div>';}).join("");
+  document.getElementById("swatch").style.background=wavelengthColor(sp.peakNm);
+  document.getElementById("colorNote").innerHTML="發光顏色示意：約 <b>"+sp.peakNm.toFixed(0)+
+    " nm</b>（E<sub>0</sub> = "+sp.E0.toFixed(2)+" eV = E<sub>g</sub> "+egInGaN(state.x).toFixed(2)+
+    " + 限制能 "+confinement(state.well).toFixed(2)+" eV）。載子密度 n ≈ "+
+    r.n.toExponential(2)+" cm⁻³。";
+  document.getElementById("specNote").innerHTML="峰值 "+sp.peakNm.toFixed(0)+" nm（"+
+    sp.peakE.toFixed(2)+" eV），半高寬 FWHM ≈ "+sp.fwhmNm.toFixed(0)+
+    " nm（示意線形，含 QCSE 紅移近似）。";
+  drawEff(r);drawABC(r);drawSpec(sp);
+}
+function sweepJ(fn){var pts=[],lj;for(lj=-1;lj<=3.001;lj+=0.05)pts.push([lj,fn(Math.pow(10,lj))]);return pts;}
+function drawEff(r){var g=ctxOf("cvEff");if(!g)return;g.x.clearRect(0,0,g.w,g.h);
+  var a=axes(g,-1,3,0,1,"log₁₀ J (A/cm²)","效率");
+  line(g,sweepJ(function(J){return iqeOfN(nOfJ(J,state),state);})
+    .map(function(p){return [a.px(p[0]),a.py(p[1])];}),"#60a5fa");
+  line(g,sweepJ(function(J){return state.inj*state.lee*iqeOfN(nOfJ(J,state),state);})
+    .map(function(p){return [a.px(p[0]),a.py(p[1])];}),"#34d399");
+  g.x.fillStyle="#f472b6";g.x.beginPath();
+  g.x.arc(a.px(state.logJ),a.py(r.iqe),5,0,7);g.x.fill();}
+function drawABC(r){var g=ctxOf("cvABC");if(!g)return;g.x.clearRect(0,0,g.w,g.h);
+  var a=axes(g,-1,3,0,1,"log₁₀ J (A/cm²)","複合占比");
+  [["srh","#fbbf24"],["rad","#60a5fa"],["auger","#f472b6"]].forEach(function(f){
+    line(g,sweepJ(function(J){return fractions(nOfJ(J,state),state)[f[0]];})
+      .map(function(p){return [a.px(p[0]),a.py(p[1])];}),f[1]);});
+  g.x.strokeStyle="#eef2ff";g.x.setLineDash([4,4]);g.x.beginPath();
+  g.x.moveTo(a.px(state.logJ),a.py(0));g.x.lineTo(a.px(state.logJ),a.py(1));g.x.stroke();
+  g.x.setLineDash([]);}
+function drawSpec(sp){var g=ctxOf("cvSpec");if(!g)return;g.x.clearRect(0,0,g.w,g.h);
+  var nm=function(e){return 1239.84198/e;};
+  var lo=nm(sp.E[sp.E.length-1]),hi=nm(sp.E[0]);
+  var a=axes(g,lo,hi,0,1.05,"波長 λ (nm)","正規化強度");
+  var pts=sp.E.map(function(e,i){return [a.px(nm(e)),a.py(sp.I[i])];});
+  line(g,pts,wavelengthColor(sp.peakNm));}
+buildUI();syncPresets();render();
+window.__app={state:state,PRESETS:PRESETS,coeffs:coeffs,egInGaN:egInGaN,
+  confinement:confinement,qcseShift:qcseShift,peakEnergy:peakEnergy,iqeOfN:iqeOfN,peakIQE:peakIQE,
+  jOfN:jOfN,nOfJ:nOfJ,fractions:fractions,spectrum:spectrum,compute:compute,
+  wavelengthColor:wavelengthColor,applyPreset:applyPreset,render:render,
+  getLast:function(){return last;},getSpec:function(){return lastSpec;}};
+</script>
+</body>
+</html>
